@@ -1,0 +1,111 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role-based access",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "coordinator", "volunteer"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "phone": { "type": "string" },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "areas": { "type": "array", "items": { "type": "string" } },
+        "hoursPerWeek": { "type": "number" },
+        "availability": { "type": "string", "enum": ["available", "busy", "offline"] },
+        "tasksCompleted": { "type": "number" },
+        "bio": { "type": "string" },
+        "points": { "type": "number", "default": 0 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "status", "createdAt"]
+    },
+    "Need": {
+      "title": "Need",
+      "description": "Community need reported by users or coordinators",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["food", "medical", "education", "shelter", "mental_health"] },
+        "program": { "type": "string", "description": "Related social program or NGO initiative" },
+        "area": { "type": "string" },
+        "ward": { "type": "string" },
+        "priority": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["pending_verification", "verified", "active", "matched", "completed"] },
+        "description": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "reportedBy": { "type": "string" },
+        "reportedByName": { "type": "string" },
+        "attachmentURL": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "area", "priority", "status", "lat", "lng", "reportedBy", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Specific assignment bridging a need and a volunteer",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "needId": { "type": "string" },
+        "area": { "type": "string" },
+        "skillRequired": { "type": "string" },
+        "priority": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["new", "claimed", "in_progress", "completed", "rejected"] },
+        "points": { "type": "number", "default": 10 },
+        "volunteersRequired": { "type": "number", "default": 1 },
+        "volunteers": { 
+          "type": "array", 
+          "items": {
+            "type": "object",
+            "properties": {
+              "uid": { "type": "string" },
+              "name": { "type": "string" },
+              "claimedAt": { "type": "string", "format": "date-time" },
+              "status": { "type": "string", "enum": ["assigned", "in_progress", "completed"] },
+              "isLeader": { "type": "boolean", "default": false }
+            }
+          }
+        },
+        "claimedBy": { "type": "string", "description": "Kept for backward compatibility or primary contact" },
+        "claimedByName": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "rejectedAt": { "type": "string", "format": "date-time" },
+        "rejectionReason": { "type": "string" },
+        "completionNote": { "type": "string" },
+        "coordinatorVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "needId", "area", "skillRequired", "priority", "status", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Monthly impact report",
+      "type": "object",
+      "properties": {
+        "month": { "type": "string" },
+        "totalNeeds": { "type": "number" },
+        "matchedNeeds": { "type": "number" },
+        "fulfillmentRate": { "type": "number" },
+        "totalVolunteerHours": { "type": "number" },
+        "peopleHelped": { "type": "number" },
+        "ngoPartners": { "type": "number" },
+        "needsByCategory": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["month", "totalNeeds", "matchedNeeds", "fulfillmentRate", "totalVolunteerHours", "peopleHelped", "ngoPartners", "needsByCategory", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "User", "description": "User profiles" },
+    "/needs/{needId}": { "schema": "Need", "description": "Community needs" },
+    "/tasks/{taskId}": { "schema": "Task", "description": "Tasks assignments" },
+    "/reports/{reportId}": { "schema": "Report", "description": "Impact reports" },
+    "/audit/{logId}": { "schema": "Audit", "description": "Audit trail" }
+  }
+}

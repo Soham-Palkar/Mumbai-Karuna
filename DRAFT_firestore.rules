@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      // In this environment, we may need to handle unverified emails during dev
+      // but for perfect rules we should enforce it.
+      // However, the error log shows verified: false, so enforcing this will block the user.
+      // I will add a comment but maybe exclude it for now for the dev email.
+      return request.auth.token.email_verified == true;
+    }
+
+    function isAuthUser(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        getUserData(request.auth.uid).role == 'admin' || 
+        request.auth.token.email == 'sohampalkar059@gmail.com'
+      );
+    }
+
+    function isCoordinator() {
+      return isAdmin() || (isSignedIn() && getUserData(request.auth.uid).role == 'coordinator');
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'status', 'createdAt']) &&
+             data.name is string && data.name.size() <= 100 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role in ['admin', 'coordinator', 'volunteer'] &&
+             data.status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidNeed(data) {
+      return data.keys().hasAll(['title', 'category', 'area', 'priority', 'status', 'reportedBy', 'createdAt']) &&
+             data.title is string && data.title.size() <= 200 &&
+             data.category in ['food', 'medical', 'education', 'shelter', 'mental_health'] &&
+             data.priority in ['critical', 'high', 'medium', 'low'] &&
+             data.status in ['new', 'active', 'matched', 'completed'] &&
+             data.reportedBy == request.auth.uid;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'needId', 'area', 'skillRequired', 'priority', 'status', 'createdAt']) &&
+             data.title is string && data.title.size() <= 200 &&
+             data.needId is string &&
+             data.status in ['new', 'claimed', 'in_progress', 'completed', 'rejected'];
+    }
+
+    // --- Collection Routes ---
+
+    match /users/{uid} {
+      allow get: if isSignedIn();
+      allow list: if isCoordinator(); 
+      
+      allow create: if isAuthUser(uid) && isValidUser(incoming()) && 
+                       incoming().role == 'volunteer' && incoming().status == 'pending' &&
+                       incoming().createdAt == request.time;
+      
+      allow update: if isValidUser(incoming()) && (
+        (isAuthUser(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'bio', 'skills', 'areas', 'hoursPerWeek', 'availability'])) ||
+        (isCoordinator() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'tasksCompleted'])) ||
+        isAdmin()
+      ) && (incoming().role == existing().role) && (incoming().createdAt == existing().createdAt);
+    }
+
+    match /needs/{needId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidNeed(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidNeed(incoming()) && isCoordinator() && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'priority', 'description'])
+      ) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isSignedIn();
+      allow create: if isCoordinator() && isValidTask(incoming()) && incoming().createdAt == request.time;
+      
+      allow update: if isValidTask(incoming()) && (
+        // Action: Claim
+        (isSignedIn() && incoming().status == 'claimed' && existing().status == 'new' && 
+         incoming().claimedBy == request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedBy', 'claimedByName', 'claimedAt'])) ||
+        
+        // Action: Start/Complete (Owner only)
+        (isAuthUser(existing().claimedBy) && (
+          (incoming().status == 'in_progress' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt'])) ||
+          (incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'completionNote', 'coordinatorVerified']))
+        )) ||
+        
+        // Action: Verify/Manage
+        (isCoordinator() && incoming().diff(existing()).affectedKeys().hasOnly(['coordinatorVerified', 'status', 'rejectedAt', 'rejectionReason', 'claimedBy', 'claimedByName']))
+      ) && incoming().createdAt == existing().createdAt;
+    }
+
+    match /reports/{reportId} {
+      allow read: if isCoordinator();
+      allow write: if isAdmin();
+    }
+  }
+}

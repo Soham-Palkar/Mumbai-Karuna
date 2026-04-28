@@ -1,0 +1,62 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Space Grotesk", sans-serif;
+
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f9fafb;
+  --color-background-tertiary: #f3f4f6;
+
+  --color-text-primary: #111827;
+  --color-text-secondary: #4b5563;
+
+  --color-border-tertiary: rgba(0, 0, 0, 0.1);
+
+  --color-accent: #1a6b4a;
+  --color-accent-light: #e1f5ee;
+  --color-accent-mid: #1d9e75;
+
+  --color-warning: #ba7517;
+  --color-warning-light: #faeeda;
+  --color-danger: #a32d2d;
+  --color-danger-light: #fcebeb;
+  --color-info: #185fa5;
+  --color-info-light: #e6f1fb;
+  --color-success: #1a6b4a;
+  --color-success-light: #e1f5ee;
+}
+
+@layer base {
+  body {
+    @apply bg-[var(--color-background-secondary)] text-[var(--color-text-primary)] font-sans;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    @apply font-display;
+  }
+}
+
+@layer utilities {
+  .flat-border {
+    border: 0.5px solid var(--color-border-tertiary);
+  }
+
+  .flat-border-b {
+    border-bottom: 0.5px solid var(--color-border-tertiary);
+  }
+
+  .card {
+    @apply bg-[var(--color-background-primary)] rounded-[12px] p-5;
+    border: 0.5px solid var(--color-border-tertiary);
+  }
+
+  .btn-primary {
+    @apply bg-[var(--color-accent)] text-white px-4 py-2 rounded-[8px] font-medium transition-colors hover:bg-[var(--color-accent-mid)] disabled:opacity-50;
+  }
+
+  .badge {
+    @apply px-2 py-1 rounded-[4px] text-xs font-bold uppercase tracking-wider;
+  }
+}

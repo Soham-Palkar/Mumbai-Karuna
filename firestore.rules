@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthUser(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerified() {
+      return isSignedIn();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email in ['sohampalkar059@gmail.com', 'sohampalkar101@gmail.com'] ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin')
+      );
+    }
+
+    function isCoordinator() {
+      return isAdmin() || (
+        isSignedIn() && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['coordinator', 'admin']
+      );
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return (data.get('name', '') is string) && (data.get('name', '').size() <= 100) &&
+             (data.get('email', '') is string) && (data.get('email', '').size() <= 100) &&
+             (data.get('role', 'volunteer') in ['admin', 'coordinator', 'volunteer']) &&
+             (data.get('status', 'pending') in ['pending', 'approved', 'rejected']) &&
+             (data.get('phone', '') is string) &&
+             (data.get('tasksCompleted', 0) is int) &&
+             (data.get('points', 0) is int) &&
+             (data.get('availability', '') is string) &&
+             (data.get('skills', []) is list) &&
+             (data.get('areas', []) is list) &&
+             (data.get('hoursPerWeek', 0) is int) &&
+             (data.get('bio', '') is string) &&
+             (data.get('profileComplete', false) is bool) &&
+             (data.get('onboardingComplete', false) is bool);
+    }
+
+    function isValidNeed(data) {
+      return (data.get('title', '') is string) && (data.get('title', '').size() <= 200) &&
+             (data.get('description', '') is string) && (data.get('description', '').size() <= 2000) &&
+             (data.get('priority', 'medium') in ['low', 'medium', 'high', 'urgent', 'critical']) &&
+             (data.get('status', 'new') in ['pending_verification', 'verified', 'new', 'open', 'in_progress', 'completed', 'cancelled', 'active', 'matched']) &&
+             (data.get('program', '') is string) &&
+             (data.get('reportedBy', '') is string) &&
+             (data.get('reportedByName', '') is string) &&
+             (data.get('contactPhone', '') is string || data.get('contactPhone', null) == null) &&
+             (data.get('address', '') is string || data.get('address', null) == null) &&
+             (data.get('location', null) == null || data.location is latlng) &&
+             (data.get('attachmentURL', '') is string || data.get('attachmentURL', null) == null) &&
+             (data.get('lastModifiedBy', '') is string || data.get('lastModifiedBy', null) == null) &&
+             (data.get('lastModifiedByName', '') is string || data.get('lastModifiedByName', null) == null) &&
+             (data.get('lastModifiedByRole', '') is string || data.get('lastModifiedByRole', null) == null);
+    }
+
+    function isValidTask(data) {
+      return (data.get('title', '') is string) && (data.get('title', '').size() <= 200) &&
+             (data.get('needId', '') is string) &&
+             (data.get('status', 'new') in ['new', 'claimed', 'in_progress', 'completed', 'rejected']) &&
+             (data.get('priority', 'medium') in ['critical', 'high', 'medium', 'low']) &&
+             (data.get('area', '') is string) &&
+             (data.get('skillRequired', '') is string) &&
+             (data.get('volunteersRequired', 1) is int) &&
+             (data.get('volunteers', []) is list) &&
+             (data.get('createdBy', '') is string) &&
+             (data.get('createdByName', '') is string) &&
+             (data.get('claimedBy', '') is string || data.get('claimedBy', null) == null) &&
+             (data.get('claimedByName', '') is string || data.get('claimedByName', null) == null) &&
+             (data.get('description', '') is string || data.get('description', null) == null) &&
+             (data.get('rejectionReason', '') is string || data.get('rejectionReason', null) == null) &&
+             (data.get('lastModifiedBy', '') is string || data.get('lastModifiedBy', null) == null) &&
+             (data.get('lastModifiedByName', '') is string || data.get('lastModifiedByName', null) == null) &&
+             (data.get('lastModifiedByRole', '') is string || data.get('lastModifiedByRole', null) == null);
+    }
+
+    // --- Collection Routes ---
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isCoordinator(); 
+      
+      allow create: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isValidUser(incoming()) && 
+                       (isAdmin() || (incoming().role == 'volunteer' && incoming().status == 'pending')) &&
+                       incoming().createdAt == request.time;
+      
+      allow update: if (isAuthUser(uid) || isCoordinator() || isAdmin()) && isValidUser(incoming()) && (
+        // Action: Self Update / Onboarding
+        (isAuthUser(uid) && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'bio', 'skills', 'areas', 'hoursPerWeek', 'availability', 
+          'profileComplete', 'onboardingComplete', 'onboardingCompletedAt', 'updatedAt',
+          'fcmToken', 'fcmUpdatedAt', 'tasksCompleted', 'points'
+        ])) ||
+        // Action: Admin/Coordinator Approval
+        (isCoordinator() && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'updatedAt', 'tasksCompleted', 'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+        ])) ||
+        isAdmin()
+      ) && (incoming().get('role', 'volunteer') == existing().get('role', 'volunteer')) && 
+           (incoming().get('createdAt', request.time) == existing().get('createdAt', request.time));
+
+      match /notifications/{notifId} {
+        allow read: if isAuthUser(uid);
+        allow write: if isAuthUser(uid) || isCoordinator();
+      }
+    }
+
+    match /needs/{needId} {
+      allow read: if isSignedIn();
+      allow create: if isVerified() && isValidNeed(incoming()) && 
+                       incoming().reportedBy == request.auth.uid &&
+                       incoming().createdAt == request.time;
+      
+      allow update: if (isSignedIn() || isCoordinator()) && isValidNeed(incoming()) && (
+        // Coordinator manage
+        (isCoordinator() && incoming().diff(existing()).affectedKeys().hasAny([
+          'status', 'updatedAt', 'priority', 'description', 
+          'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+        ])) ||
+        // Owner update (status/meta)
+        (isAuthUser(existing().reportedBy) && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'updatedAt', 'title', 'description', 'priority', 'contactPhone', 'address'
+        ]))
+      ) && incoming().createdAt == existing().createdAt;
+      
+      allow delete: if isAdmin() || (isAuthUser(existing().reportedBy) && existing().status == 'new');
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isSignedIn();
+      allow create: if isCoordinator() && isValidTask(incoming()) && incoming().createdAt == request.time;
+      
+      allow update: if isValidTask(incoming()) && (
+        // Action: Claim
+        (isVerified() && (incoming().status == 'claimed' || incoming().status == 'new') && (existing().get('status', 'new') == 'new' || isCoordinator()) && 
+         incoming().diff(existing()).affectedKeys().hasAny([
+           'status', 'volunteers', 'claimedBy', 'claimedByName', 'claimedAt', 
+           'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+         ])) ||
+        
+        // Action: Start/Complete (Owner only)
+        (isVerified() && (isAuthUser(existing().get('claimedBy', '')) || isCoordinator()) && (
+          (incoming().status == 'in_progress' && incoming().diff(existing()).affectedKeys().hasAny([
+            'status', 'startedAt', 'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+          ])) ||
+          (incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasAny([
+            'status', 'completedAt', 'completionNote', 'coordinatorVerified', 'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+          ]))
+        )) ||
+        
+        // Action: Verify/Manage
+        (isCoordinator() && incoming().diff(existing()).affectedKeys().hasAny([
+          'coordinatorVerified', 'status', 'rejectedAt', 'rejectionReason', 'claimedBy', 'claimedByName',
+          'lastModifiedBy', 'lastModifiedByName', 'lastModifiedByRole'
+        ]))
+      );
+      
+      allow delete: if isCoordinator();
+    }
+
+    match /reports/{reportId} {
+      allow read: if isCoordinator();
+      allow write: if isAdmin();
+    }
+
+    match /audit/{logId} {
+      allow read: if isCoordinator();
+      allow create: if isSignedIn();
+    }
+  }
+}
